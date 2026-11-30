@@ -70,6 +70,27 @@ async function examSave(req, user) {
   return { saved: saved };
 }
 
+// Nạp lại: thay toàn bộ câu hỏi của một đề bằng nội dung tệp JSON. Tên và cấp của đề giữ nguyên.
+async function examReplace(req) {
+  checkPost(req);
+  const body = await readJson(req, 3000000);
+  const id = idOf(body.id);
+  const cur = await db.query('select name, level from exams where id = $1', [id]);
+  if (!cur.rows[0]) throw httpError(404, 'Không tìm thấy đề này.');
+  let data = body.json;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(stripFence(data)); } catch (e) { throw httpError(400, 'JSON không đọc được: ' + e.message); }
+  }
+  if (data == null || typeof data !== 'object') throw httpError(400, 'Hãy chọn tệp JSON của đề.');
+  const parsed = parseExams(data, cur.rows[0].name);
+  if (parsed.errors.length) { const e = httpError(400, 'Tệp có lỗi, chưa nạp lại được.'); e.extra = { errors: parsed.errors.slice(0, 12) }; throw e; }
+  if (parsed.exams.length !== 1) throw httpError(400, 'Tệp phải chứa đúng một đề để nạp lại.');
+  const q = parsed.exams[0].questions;
+  const merged = { name: cur.rows[0].name, level: cur.rows[0].level, questions: q };
+  await db.query('update exams set data = $2, updated_at = now() where id = $1', [id, JSON.stringify(merged)]);
+  return { ok: true, questions: q.length };
+}
+
 async function examUpdate(req) {
   checkPost(req);
   const body = await readJson(req);
@@ -173,7 +194,7 @@ module.exports = route(async function (req, res) {
   const admin = await requireAdmin(req, res);
   const action = new URL(req.url, 'http://x').searchParams.get('action');
   const get = { exams: examsList, exam_get: examGet, users: usersList, results: results };
-  const post = { exam_save: examSave, exam_update: examUpdate, exam_delete: examDelete, user_reset: userReset, user_disable: userDisable, user_admin: userAdmin, user_hsk: userHsk, user_korean: userKorean };
+  const post = { exam_save: examSave, exam_replace: examReplace, exam_update: examUpdate, exam_delete: examDelete, user_reset: userReset, user_disable: userDisable, user_admin: userAdmin, user_hsk: userHsk, user_korean: userKorean };
   if (get[action]) {
     if (req.method !== 'GET') throw httpError(405, 'Phương thức không được hỗ trợ.');
     return send(res, 200, await get[action](req, admin));

@@ -1162,6 +1162,25 @@ async function admSave(replace){
   }
   A.busy = false; render();
 }
+async function admReplace(f){
+  var A = S.adm, id = A.replaceId;
+  if (!f || !id) return;
+  var e = (A.exams || []).filter(function(x){ return x.id === id; })[0]; if (!e) return;
+  var text, data;
+  try { text = await f.text(); } catch (x) { toast('Không đọc được tệp.'); return; }
+  try { data = JSON.parse(stripFence(text)); } catch (x) { A.err = 'Tệp “' + f.name + '” không phải JSON hợp lệ: ' + x.message; render(); return; }
+  var pre = normalize(data, e.name);
+  if (pre.errors.length){ A.err = 'Tệp “' + f.name + '” có lỗi nên chưa nạp lại: ' + pre.errors.slice(0, 5).join(' '); render(); return; }
+  if (pre.exams.length !== 1){ A.err = 'Tệp “' + f.name + '” phải chứa đúng một đề để nạp lại.'; render(); return; }
+  var n = pre.exams[0].questions.length, other = pre.exams[0].name && pre.exams[0].name.toLowerCase() !== e.name.toLowerCase();
+  var yes = await ask({ title: 'Nạp lại đề “' + e.name + '”?', body: 'Thay toàn bộ câu hỏi bằng nội dung tệp “' + f.name + '”: ' + e.questions + ' câu thành ' + n + ' câu. Tên và cấp của đề giữ nguyên' + (other ? ' (tên trong tệp là “' + pre.exams[0].name + '”, đề vẫn giữ tên “' + e.name + '”)' : '') + '. Kết quả làm bài đã lưu vẫn được giữ.', ok: 'Nạp lại' });
+  if (!yes) return;
+  admRun(async function(){
+    await admPost('exam_replace', { id: id, json: data });
+    toast('Đã nạp lại “' + e.name + '” (' + n + ' câu). Người học thấy ngay.');
+    await admReloadExams();
+  });
+}
 async function admDownload(id){
   try {
     var d = await api('GET', '/api/admin?action=exam_get&id=' + encodeURIComponent(id));
@@ -1180,7 +1199,7 @@ function admExamRow(e){
   }
   return '<li class="exam-row"><div class="exam-head"><div><div class="exam-title"><h3>' + esc(e.name) + '</h3>' + (normLevel(e.level) ? '<span class="lvl">' + esc(e.level) + '</span>' : '') + '</div>' +
     '<p class="exam-meta">' + e.questions + ' câu. ' + (e.sections || []).map(function(s){ return 'Phần ' + esc(s.section) + ': ' + s.n; }).join(', ') + '.</p></div>' +
-    '<div class="exam-actions"><button type="button" class="btn" data-act="admEdit" data-id="' + e.id + '" title="Sửa tên, cấp">Sửa</button><button type="button" class="btn" data-act="admDownload" data-id="' + e.id + '">Tải JSON</button><button type="button" class="btn danger" data-act="admDelete" data-id="' + e.id + '">Xóa</button></div></div></li>';
+    '<div class="exam-actions"><button type="button" class="btn" data-act="admEdit" data-id="' + e.id + '" title="Sửa tên, cấp">Sửa</button><button type="button" class="btn" data-act="admDownload" data-id="' + e.id + '">Tải JSON</button><button type="button" class="btn" data-act="admReplaceStart" data-id="' + e.id + '" title="Chọn tệp JSON để thay nội dung đề này">Nạp lại JSON</button><button type="button" class="btn danger" data-act="admDelete" data-id="' + e.id + '">Xóa</button></div></div></li>';
 }
 function admListHTML(){
   var A = S.adm, list = A.exams || [], q = (A.q || '').trim().toLowerCase();
@@ -1205,7 +1224,7 @@ function admListHTML(){
 }
 function admExamsHTML(){
   var A = S.adm, list = A.exams || [];
-  var h = '<details class="addbox"' + ((A.jsonIn || A.nameIn || A.errs) ? ' open' : '') + '><summary>Thêm đề từ JSON</summary><p class="muted" style="margin:10px 0">Dán nội dung JSON của đề hoặc chọn tệp .json. Đề được lưu thẳng vào cơ sở dữ liệu và người học thấy ngay, không cần commit.</p>' +
+  var h = '<input type="file" id="admReplaceFile" accept=".json,application/json" data-chg="admReplaceFile" hidden><details class="addbox"' + ((A.jsonIn || A.nameIn || A.errs) ? ' open' : '') + '><summary>Thêm đề từ JSON</summary><p class="muted" style="margin:10px 0">Dán nội dung JSON của đề hoặc chọn tệp .json. Đề được lưu thẳng vào cơ sở dữ liệu và người học thấy ngay, không cần commit.</p>' +
     '<div class="row"><label for="admName">Tên đề</label><input id="admName" class="text-in" type="text" placeholder="Chỉ cần nếu JSON chưa có tên, ví dụ N4 T7/2021" value="' + esc(A.nameIn) + '" autocomplete="off" style="min-width:300px"></div>' +
     '<textarea id="admJson" class="code" spellcheck="false" aria-label="JSON của đề" placeholder="Dán JSON vào đây">' + esc(A.jsonIn) + '</textarea>' +
     '<div class="row" style="margin-top:12px"><input type="file" accept=".json,application/json" data-chg="admFile"><button type="button" class="btn primary" data-act="admSave"' + (A.busy ? ' disabled' : '') + '>' + (A.busy ? 'Đang lưu…' : 'Lưu đề') + '</button></div>';
@@ -1517,6 +1536,7 @@ var actions = {
     });
   },
   admDownload: function(el){ admDownload(el.dataset.id); },
+  admReplaceStart: function(el){ S.adm.replaceId = el.dataset.id; var f = $('#admReplaceFile'); if (f) f.click(); },
   admReset: function(el){
     var u = (S.adm.users || []).filter(function(x){ return x.id === el.dataset.id; })[0]; if (!u) return;
     ask({ title: 'Đặt lại mật khẩu của ' + u.username + '?', body: 'Web sẽ tạo một mật khẩu tạm và đăng xuất người này khỏi mọi máy. Kết quả làm bài của họ được giữ nguyên.', ok: 'Đặt lại' }).then(function(v){
@@ -1588,6 +1608,7 @@ $('#top').addEventListener('click', function(e){ var el = e.target.closest('[dat
 app.addEventListener('click', function(e){ var el = e.target.closest('[data-act]'); if (el && !el.disabled && actions[el.dataset.act]) actions[el.dataset.act](el, e); });
 app.addEventListener('change', function(e){
   var t = e.target, k = t.dataset.chg, b = S.build;
+  if (k === 'admReplaceFile'){ var rf = t.files && t.files[0]; t.value = ''; admReplace(rf); return; }
   if (k === 'admFile'){
     var f = t.files && t.files[0]; if (!f) return;
     var rd = new FileReader();

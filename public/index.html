@@ -548,7 +548,7 @@ function sectionStats(qs){
 function examRowHTML(ex){
   var qs = examQs(ex.id), st = sectionStats(qs), open = S.expanded[ex.id];
   var h = '<li class="exam-row"><div class="exam-head"><div><div class="exam-title"><h3>' + esc(ex.name) + '</h3>' +
-    (normLevel(ex.level) ? '<span class="lvl">' + esc(normLevel(ex.level)) + '</span>' : '') + '</div>' +
+    (normLevel(ex.level) ? '<span class="lvl">' + esc(normLevel(ex.level)) + '</span>' : '') + hidTag(ex.name) + '</div>' +
     '<p class="exam-meta">' + qs.length + ' câu. ' + st.map(function(s){ return 'Phần ' + esc(s.section) + (s.title ? ' (' + esc(s.title) + ')' : '') + ': ' + s.n; }).join(', ') + '.</p></div>' +
     '<div class="exam-actions">' +
     '<button type="button" class="btn primary" data-act="testExam" data-id="' + ex.id + '">Thi đề này</button>' +
@@ -658,7 +658,7 @@ function buildHTML(){
   cur.years.forEach(function(yr){
     h += '<h3 class="yr">' + (yr.y ? 'Năm ' + yr.y : 'Chưa rõ năm') + '</h3>';
     yr.exams.forEach(function(e){
-      h += '<label class="check"><input type="checkbox" data-chg="exam" value="' + e.id + '"' + (b.selExams[e.id] ? ' checked' : '') + '><span><strong>' + esc(e.name) + '</strong> <span class="muted">' + examQs(e.id).length + ' câu</span></span></label>';
+      h += '<label class="check"><input type="checkbox" data-chg="exam" value="' + e.id + '"' + (b.selExams[e.id] ? ' checked' : '') + '><span><strong>' + esc(e.name) + '</strong>' + hidTag(e.name) + ' <span class="muted">' + examQs(e.id).length + ' câu</span></span></label>';
     });
   });
   h += '</section><section class="field"><h2>Phần thi và số câu</h2><p class="hint">Bật phần muốn thi rồi nhập số câu lấy từ phần đó, tối đa bằng số câu có sẵn. Mỗi phần tự đặt số câu riêng.</p>';
@@ -925,8 +925,11 @@ function modeOfText(text){
 }
 function applyMode(){
   var list = (S.raw || []).filter(function(f){ return modeOfText(f.text) === S.mode; }).map(function(f){ return { path: f.path, text: f.text, mtime: 0 }; });
+  S.hiddenNames = {};
+  (S.raw || []).forEach(function(f){ if (f.hidden){ try { S.hiddenNames[JSON.parse(f.text).name] = true; } catch (e){} } });
   loadEntries(list, []);
 }
+function hidTag(name){ return S.hiddenNames && S.hiddenNames[name] ? ' <span class="badge warn">Đang ẩn</span>' : ''; }
 function emptyMsg(def){ return S.mode === 'hsk' ? 'Chưa có đề HSK nào.' : def; }
 function guardView(){
   if (S.guest && ['history', 'account', 'admin'].indexOf(S.view) >= 0) S.view = 'bank';
@@ -1146,9 +1149,9 @@ async function admSave(replace){
   if (pre.errors.length){ A.errs = pre.errors.slice(0, 12); render(); return; }
   A.busy = true; render();
   try {
-    var d = await admPost('exam_save', { json: data, name: A.nameIn.trim(), replace: !!replace });
-    toast('Đã lưu: ' + d.saved.map(function(x){ return x.name + ' (' + x.questions + ' câu)'; }).join(', ') + '. Người học thấy ngay.');
-    A.jsonIn = ''; A.nameIn = '';
+    var d = await admPost('exam_save', { json: data, name: A.nameIn.trim(), replace: !!replace, hidden: !!A.hiddenIn });
+    toast('Đã lưu: ' + d.saved.map(function(x){ return x.name + ' (' + x.questions + ' câu)'; }).join(', ') + (A.hiddenIn ? '. Đề đang ẩn với người học.' : '. Người học thấy ngay.'));
+    A.jsonIn = ''; A.nameIn = ''; A.hiddenIn = false;
     await admReloadExams();
   } catch (e){
     if (e.status === 401){ sessionExpired(); return; }
@@ -1197,9 +1200,9 @@ function admExamRow(e){
     return '<li class="exam-row"><div class="exam-head"><div class="edit-grid"><label>Tên đề<input class="fld" data-ed="name" value="' + esc(A.editBuf.name) + '"></label><label>Cấp<select class="fld" data-ed="level">' + lvOptions(A.editBuf.level) + '</select></label></div>' +
       '<div class="exam-actions"><button type="button" class="btn primary" data-act="admSaveEdit">Lưu</button><button type="button" class="btn" data-act="admCancelEdit">Hủy</button></div></div><p class="exam-note">Đặt tên dạng “N4 T7/2021” để đề tự xếp đúng cấp, năm, tháng.</p></li>';
   }
-  return '<li class="exam-row"><div class="exam-head"><div><div class="exam-title"><h3>' + esc(e.name) + '</h3>' + (normLevel(e.level) ? '<span class="lvl">' + esc(e.level) + '</span>' : '') + '</div>' +
+  return '<li class="exam-row"><div class="exam-head"><div><div class="exam-title"><h3>' + esc(e.name) + '</h3>' + (normLevel(e.level) ? '<span class="lvl">' + esc(e.level) + '</span>' : '') + (e.hidden ? '<span class="badge warn">Đang ẩn</span>' : '') + '</div>' +
     '<p class="exam-meta">' + e.questions + ' câu. ' + (e.sections || []).map(function(s){ return 'Phần ' + esc(s.section) + ': ' + s.n; }).join(', ') + '.</p></div>' +
-    '<div class="exam-actions"><button type="button" class="btn" data-act="admEdit" data-id="' + e.id + '" title="Sửa tên, cấp">Sửa</button><button type="button" class="btn" data-act="admDownload" data-id="' + e.id + '">Tải JSON</button><button type="button" class="btn" data-act="admReplaceStart" data-id="' + e.id + '" title="Chọn tệp JSON để thay nội dung đề này">Nạp lại JSON</button><button type="button" class="btn danger" data-act="admDelete" data-id="' + e.id + '">Xóa</button></div></div></li>';
+    '<div class="exam-actions"><button type="button" class="btn" data-act="admEdit" data-id="' + e.id + '" title="Sửa tên, cấp">Sửa</button><button type="button" class="btn" data-act="admDownload" data-id="' + e.id + '">Tải JSON</button><button type="button" class="btn" data-act="admReplaceStart" data-id="' + e.id + '" title="Chọn tệp JSON để thay nội dung đề này">Nạp lại JSON</button><button type="button" class="btn" data-act="admHide" data-id="' + e.id + '" title="' + (e.hidden ? 'Cho người học thấy đề này lại' : 'Người học và khách sẽ không thấy đề này') + '">' + (e.hidden ? 'Hiện đề' : 'Ẩn đề') + '</button><button type="button" class="btn danger" data-act="admDelete" data-id="' + e.id + '">Xóa</button></div></div></li>';
 }
 function admListHTML(){
   var A = S.adm, list = A.exams || [], q = (A.q || '').trim().toLowerCase();
@@ -1227,6 +1230,7 @@ function admExamsHTML(){
   var h = '<input type="file" id="admReplaceFile" accept=".json,application/json" data-chg="admReplaceFile" hidden><details class="addbox"' + ((A.jsonIn || A.nameIn || A.errs) ? ' open' : '') + '><summary>Thêm đề từ JSON</summary><p class="muted" style="margin:10px 0">Dán nội dung JSON của đề hoặc chọn tệp .json. Đề được lưu thẳng vào cơ sở dữ liệu và người học thấy ngay, không cần commit.</p>' +
     '<div class="row"><label for="admName">Tên đề</label><input id="admName" class="text-in" type="text" placeholder="Chỉ cần nếu JSON chưa có tên, ví dụ N4 T7/2021" value="' + esc(A.nameIn) + '" autocomplete="off" style="min-width:300px"></div>' +
     '<textarea id="admJson" class="code" spellcheck="false" aria-label="JSON của đề" placeholder="Dán JSON vào đây">' + esc(A.jsonIn) + '</textarea>' +
+    '<label class="check" style="margin-top:10px"><input type="checkbox" data-chg="admHidden"' + (A.hiddenIn ? ' checked' : '') + '><span>Ẩn đề này sau khi lưu<br><span class="muted" style="font-size:.88rem">Chỉ admin thấy, bấm “Hiện đề” sau để mở cho người học.</span></span></label>' +
     '<div class="row" style="margin-top:12px"><input type="file" accept=".json,application/json" data-chg="admFile"><button type="button" class="btn primary" data-act="admSave"' + (A.busy ? ' disabled' : '') + '>' + (A.busy ? 'Đang lưu…' : 'Lưu đề') + '</button></div>';
   if (A.errs) h += '<div class="err" role="alert"><strong>Chưa lưu được.</strong><ul>' + A.errs.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
   h += '<details style="margin-top:14px"><summary>Định dạng JSON</summary><pre class="code" lang="ja">' + esc(EXAMPLE_JSON) + '</pre>' +
@@ -1535,6 +1539,11 @@ var actions = {
       admRun(async function(){ await admPost('exam_delete', { id: e.id }); toast('Đã xóa đề.'); await admReloadExams(); });
     });
   },
+  admHide: function(el){
+    var e = (S.adm.exams || []).filter(function(x){ return x.id === el.dataset.id; })[0]; if (!e) return;
+    var h = !e.hidden;
+    admRun(async function(){ await admPost('exam_hide', { id: e.id, hidden: h }); toast(h ? 'Đã ẩn “' + e.name + '”. Người học không thấy nữa.' : 'Đã hiện “' + e.name + '” cho người học.'); await admReloadExams(); });
+  },
   admDownload: function(el){ admDownload(el.dataset.id); },
   admReplaceStart: function(el){ S.adm.replaceId = el.dataset.id; var f = $('#admReplaceFile'); if (f) f.click(); },
   admReset: function(el){
@@ -1608,6 +1617,7 @@ $('#top').addEventListener('click', function(e){ var el = e.target.closest('[dat
 app.addEventListener('click', function(e){ var el = e.target.closest('[data-act]'); if (el && !el.disabled && actions[el.dataset.act]) actions[el.dataset.act](el, e); });
 app.addEventListener('change', function(e){
   var t = e.target, k = t.dataset.chg, b = S.build;
+  if (k === 'admHidden'){ S.adm.hiddenIn = t.checked; return; }
   if (k === 'admReplaceFile'){ var rf = t.files && t.files[0]; t.value = ''; admReplace(rf); return; }
   if (k === 'admFile'){
     var f = t.files && t.files[0]; if (!f) return;

@@ -39,6 +39,7 @@ create table if not exists exams (
   level       text        not null default '',
   data        jsonb       not null,
   guest       boolean     not null default false,
+  hidden      boolean     not null default false,
   created_by  bigint      references users(id) on delete set null,
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
@@ -68,5 +69,6 @@ create index if not exists attempts_time_idx on attempts(finished_at desc);
 alter table users add column if not exists can_hsk boolean not null default false;
 alter table users add column if not exists can_korean boolean not null default false;
 alter table exams add column if not exists guest boolean not null default false;
+alter table exams add column if not exists hidden boolean not null default false;
 
 `;
